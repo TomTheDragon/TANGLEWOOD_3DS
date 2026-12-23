@@ -1,0 +1,6 @@
+# Build output. It contains the game's artwork and music: keep it out of the repository.
+/port/build/
+*.3dsx
+*.smdh
+*.elf
+__pycache__/

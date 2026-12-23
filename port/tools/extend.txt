@@ -1,0 +1,21 @@
+# Continues 320-pixel screens to 400 pixels. Those scenes were assembled from pieces of world 1's levels,
+# so each line takes the piece's real surroundings from the level it came from.
+# MAP SOURCE  DX DY   X0 X1  Y0 Y1     tiles X0..X1, Y0..Y1 of MAP (outside 0..39 and above 0 is new) are SOURCE's at +DX,+DY
+# Later lines are drawn over earlier ones, and the screen's own map over all of them.
+
+# Title, password, options, sound test: tree trunk on the left, with the branch in front of it
+main_menu l1a3  327 60   -6  2   -1 31
+main_menu l1a2 1389 33   -6 -4   16 24
+main_menu l1a1  569 10   -6 -1   11 18
+# ... the branch that the platform's stem hangs from, and the lake
+main_menu l1a2 1294 43   35 45    6 17
+main_menu l1a4  864 58   40 45   23 31
+
+# Credits: inside of the trunk, and the lake
+credits   l1a2  378 38   -6  4   -1 -1
+credits   l1a2  378 38   -6 -1    0 18
+credits   l1a2  164 50   -6 -1   19 31
+credits   l1a1  230 49   40 45   24 31
+
+# Act results: the lamp's branch
+end_level l1a2  358 20   40 45   24 31

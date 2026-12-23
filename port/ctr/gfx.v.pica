@@ -1,0 +1,24 @@
+; Rectangles in screen pixels, textures in texels (512x512)
+.fvec proj[4]
+.fvec shift                     ; x: horizontal shift in pixels
+.constf k(0.00390625, 0.001953125, -0.001953125, 1.0)      ; 1/256, 1/512
+.constf zero(0.0, 0.0, 0.0, 0.0)
+.out pos position
+.out tc0 texcoord0
+.alias inpos v0
+.alias inuv v1
+.proc main
+    mov r0.xy, inpos.xy
+    mov r0.zw, k.ww
+    add r0.x, shift.x, r0.x
+    dp4 pos.x, proj[0], r0
+    dp4 pos.y, proj[1], r0
+    mul r1.x, k.x, inpos.z
+    mov pos.z, -r1.x            ; clip space runs from 0 (near) to -1; the depth buffer gets z/256
+    mov pos.w, k.w
+    mul r1.xy, k.yz, inuv.xy    ; the first row in memory is at the top of the texture, v = 1
+    add r1.y, k.w, r1.y
+    mov tc0.xy, r1.xy
+    mov tc0.zw, zero.xy
+    end
+.end

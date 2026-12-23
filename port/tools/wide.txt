@@ -1,0 +1,34 @@
+# Changes to the game's own constants for the 400x240 view. The original source is not edited.
+# Read by asm68.py:  name = value          replaces the constant's definition
+#                    name @ PATH = value   value seen by code in files under PATH (last match wins)
+screen_width = 400
+# Menus, logos, score and credits use 320-pixel artwork; the renderer centres them.
+screen_width @ TANGLEWD/STATES/ = 320
+screen_width @ TANGLEWD/STATES/PAUSE.ASM = 400
+# 32-pixel map blocks: enough to cover 400 pixels at any scroll offset
+MapStreamWidth = 15
+# More objects are in view at once: larger tables, and a stack moved to unused RAM to make room
+vdp_max_sprites = 120
+VDPJobQueue_MaxSize = 128
+stack_top = 0xFFFFF0
+vdp_sprite_plane_width = 0x240
+RainSpriteGridX = 8
+# Gameplay distances that were defined through the screen width stay as they were
+Echo_AIDistFuzzlX = 320
+Echo_AIDistLogX = 320
+Echo_AIDistButtonX = 320
+Echo_AIDistRaftX = 160
+Echo_AIDistLadderX = 160
+Echo_AIDistCartX = 80
+Monster_MaxChaseDistance = 320*subpixels_per_pixel
+
+# 240 lines instead of 224
+screen_height = 240
+# A 240-pixel view can touch nine 32-pixel map blocks, but the map plane holds eight: it is moved to memory of its
+# own behind the 64 KB (see runtime/vdp.c), where it is 64 tiles high while a level runs.
+vram_addr_plane_a = 0x10000
+MapStreamHeight = 9
+vdp_plane_height_blocks @ GAMELIB/STREAM.ASM = 16
+vdp_plane_height @ TANGLEWD/OBJECTS/POOL.ASM = 64
+Echo_AINodeToleranceJumpY = 448
+Echo_AINodeToleranceLadderEnterY = 224

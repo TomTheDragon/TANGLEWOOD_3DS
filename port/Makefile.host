@@ -1,0 +1,23 @@
+# Linux test host, without a screen: "make -f Makefile.host" for build/tw_host, SAN=_san for a build with AddressSanitizer
+SRC := ../TANGLEWOOD/bigevilframework
+ifeq ($(wildcard $(SRC)/TANGLEWD/MAIN.ASM),)
+$(error The original source is missing. Get it with: git submodule update --init)
+endif
+GEN := build/gen
+OBJ := build/host$(SAN)
+CFLAGS := -O2 -g -std=gnu11 -Wall -Wno-unused -Wno-misleading-indentation -Iruntime -I$(GEN) -fno-strict-aliasing
+GAME := $(foreach n,00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15,game_$(n))
+RT := hooks vdp sound save panel
+OBJS := $(GAME:%=$(OBJ)/%.o) $(RT:%=$(OBJ)/%.o) $(OBJ)/main.o $(OBJ)/rom.o
+ifdef SAN
+CFLAGS += -fsanitize=address,bounds -fno-omit-frame-pointer
+LDS := -fsanitize=address,undefined
+endif
+build/tw_host$(SAN): $(OBJS) ; $(CC) $(LDS) -g -o $@ $^ -lm
+$(OBJ)/game_%.o: $(GEN)/stamp runtime/tw68k.h ; @mkdir -p $(OBJ); $(CC) $(CFLAGS) -c $(GEN)/game_$*.c -o $@
+$(OBJ)/%.o: runtime/%.c runtime/tw68k.h $(GEN)/stamp ; @mkdir -p $(OBJ); $(CC) $(CFLAGS) -c $< -o $@
+$(OBJ)/vdp.o: runtime/vdp_soft.c
+$(OBJ)/main.o: host/main.c runtime/tw68k.h $(GEN)/stamp ; @mkdir -p $(OBJ); $(CC) $(CFLAGS) -c $< -o $@
+$(OBJ)/rom.o: runtime/rom.S $(GEN)/stamp ; @mkdir -p $(OBJ); $(CC) -c -Wa,-I$(GEN) $< -o $@
+$(GEN)/stamp: build/game.pkl tools/gen_c.py tools/symbols.txt tools/extend.py tools/extend.txt ; python3 tools/gen_c.py build/game.pkl $(GEN) tools/symbols.txt && python3 tools/extend.py build/game.pkl tools/extend.txt $(GEN)/extend.h && touch $@
+build/game.pkl: tools/asm68.py tools/wide.txt tools/patches.txt ; @mkdir -p build; python3 tools/asm68.py $(SRC) $@ FINAL=1 @tools/wide.txt @tools/patches.txt
