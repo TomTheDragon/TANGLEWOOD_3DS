@@ -11,8 +11,13 @@ is a git submodule, a link to Big Evil Corporation's own repository, and is down
 > [GOG](https://www.gog.com/game/tanglewoodr) and [itch.io](https://bigevilcorporation.itch.io/tanglewood).
 
 ## Screenshots
-<p align="center"><img src="screenshots/title.png" width="400" alt="Title screen on the upper screen, controls on the lower screen"></p>
-<p align="center"><img src="screenshots/world1.png" width="400" alt="World 1: the fox runs out of a hollow tree"></p>
+Upper and lower screen; the lower one shows the controls on the blurred background of the upper one.
+
+<p align="center">
+<img src="screenshots/screenshot1.png" width="260" alt="Screenshot 1">
+<img src="screenshots/screenshot2.png" width="260" alt="Screenshot 2">
+<img src="screenshots/screenshot3.png" width="260" alt="Screenshot 3">
+</p>
 
 The pictures show the game's original artwork, (c) Big Evil Corporation.
 
@@ -21,7 +26,7 @@ The pictures show the game's original artwork, (c) Big Evil Corporation.
 - Full 400x240 view on the upper screen; menus and credits are extended to the sides with matching artwork
 - Stereoscopic 3D: the background lies behind the screen; text, falling leaves, rain, lightning and the ball of light come out of it
 - Saving at the last checkpoint, in addition to the original passwords
-- The lower screen shows the controls, on the most common colour of the upper screen
+- The lower screen shows the controls, on the strongly blurred background of the upper screen
 
 ## Building
 ```sh
