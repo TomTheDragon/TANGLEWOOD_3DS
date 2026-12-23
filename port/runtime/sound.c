@@ -45,8 +45,15 @@ static void key(Ch *c, int on) {
         else if (!on && o->key) { if (o->ssg & 8 && o->inv) o->lvl = (512 - o->lvl) & 1023; o->st = REL; }
         o->key = (u8)on; }
 }
-/* silent at once, as the original driver does whenever a channel changes hands or gets another instrument */
+/* silent at once, for when a channel changes hands */
 static void kill(Ch *c) { for (int i = 0; i < 4; i++) { Op *o = &c->op[i]; o->key = 0; o->st = REL; o->lvl = 1023; o->inv = 0; } c->fb0 = c->fb1 = 0; }
+/* another instrument: the original driver first lets the old sound die away at full speed for about 45 samples,
+   which is not always down to silence, and a slow attack starts from what is left */
+static void damp(Ch *c) {
+    if (c->dirty) ch_update(c, 0);
+    key(c, 0);
+    for (int i = 0; i < 4; i++) { Op *o = &c->op[i]; int l = o->ssg & 8 ? 1023 : o->lvl + 112; o->lvl = (u16)(l > 1023 ? 1023 : l); o->st = REL; o->inv = 0; }
+}
 static inline void eg_step(Op *o, u32 eg_cnt) {
     int r = o->r[o->st], sh, inc;
     if (r < 2) return;
@@ -162,7 +169,7 @@ static void psg_block(Psg *g, s32 *out, int n) {        /* 223721 Hz / 53267 Hz 
 /* ========================================================== sequencer ==== */
 /* channels: 0-2, 4-6 FM   8-10 PSG tone   11 PSG noise   12 PCM */
 typedef struct { u32 ins; u16 freq; u8 vol, pan, on; u32 env, loop; } Voice;
-typedef struct { u32 pos, loop, wait; u8 play; } Stream;
+typedef struct { u32 pos, loop, wait; u8 play, paused; } Stream;
 static Stream st[2];                    /* 0 = music, 1 = effect */
 static Voice vo[2][16];
 static u32 ins_list, tick_cnt, tick_len; static u8 flags;
@@ -180,7 +187,7 @@ static void fm_ins(int s, int c, const Voice *v) {
     static const u8 ord[4] = { 0, 2, 1, 3 };
     if (!v->ins) return;
     Ch *k = &chips[s].ch[FMIDX(c)]; const u8 *d = tw_rom + v->ins;
-    kill(k); k->alg = d[0] & 7; k->fb = d[0] >> 3 & 7;
+    damp(k); k->alg = d[0] & 7; k->fb = d[0] >> 3 & 7;
     for (int i = 0; i < 4; i++) { Op *o = &k->op[ord[i]];
         o->mul = d[1 + i] & 15; o->dt = d[1 + i] >> 4 & 7; o->ar = d[9 + i] & 31; o->ks = d[9 + i] >> 6;
         o->d1 = d[13 + i] & 31; o->am = d[13 + i] >> 7; o->d2 = d[17 + i] & 31; o->rr = d[21 + i] & 15;
@@ -217,13 +224,13 @@ static void silence(int s) {
     for (int c = 0; c < 13; c++) vo[s][c].on = 0;
     chips[s].pcm_pos = 0;
 }
-static void stop(int s) { st[s].play = 0; silence(s); }
+static void stop(int s) { st[s].play = st[s].paused = 0; silence(s); }
 static void start(int s, u32 addr) {
     silence(s);
     for (int c = 0; c < 16; c++) { Voice z = { 0 }; z.pan = 0xc0; vo[s][c] = z; }
     for (int c = 0; c < 7; c++) if (c != 3) fm_pan(s, c, &vo[s][c]);
     if (s) { chips[1].lfo_on = chips[0].lfo_on; chips[1].lfo_rate = chips[0].lfo_rate; chips[1].pcm_n = chips[0].pcm_n; }
-    st[s].pos = st[s].loop = addr; st[s].wait = 0; st[s].play = 1;
+    st[s].pos = st[s].loop = addr; st[s].wait = 0; st[s].play = 1; st[s].paused = 0;
 }
 static void fm_reg(int s, int r, int v) {
     Chips *h = &chips[s];
@@ -234,7 +241,7 @@ static void fm_reg(int s, int r, int v) {
 }
 static void run_stream(int s) {
     Stream *t = &st[s]; int guard = 4096;
-    if (!t->play) return;
+    if (!t->play || t->paused) return;
     if (t->wait && --t->wait) return;
     while (guard--) {
         const u8 *p = tw_rom + (t->pos & (ROM_SIZE - 1)); int e = p[0], c = e & 15;
@@ -255,6 +262,7 @@ static void run_stream(int s) {
 }
 static void psg_tick(int s) {
     Psg *h = &chips[s].psg;
+    if (st[s].paused) { memset(h->vol, 15, 4); return; }
     for (int c = 8; c < 12; c++) {
         Voice *v = &vo[s][c]; int a = 15, i = c - 8;
         if (v->on && v->env) {
@@ -276,8 +284,9 @@ static void command(int c, u32 a) {
     case 3: if (st[1].play) stop(1); break;
     case 4: start(0, a); break;
     case 5: stop(0); break;
-    case 6: if (st[0].pos) st[0].play = 1; break;
-    case 8: stop(0); break;
+    /* paused music counts as playing, and its notes go on (unheard), as with the original driver */
+    case 6: st[0].paused = 0; break;
+    case 8: st[0].paused = st[0].play; break;
     case 0x100: for (int s = 0; s < 2; s++) for (int i = 0; i < 7; i++) if (i != 3) fm_vol(s, i, &vo[s][i]); break;       /* volumes changed */
     }
 }
@@ -292,7 +301,7 @@ static void push(int c, u32 a) {
 static void post(int base) {                                    /* base = address of the command byte */
     u32 a = (u32)(z80ram[base - 3] & 0x7f) << 15 | (u32)(z80ram[base - 1] & 0x7f) << 8 | z80ram[base - 2];
     int c = z80ram[base], p = snd_z80_read(0x1ff0);
-    play_want = (u8)(c == 2 ? p | 1 : c == 3 ? p & 2 : c == 4 || c == 6 ? p | 2 : c == 5 || c == 8 ? p & 1 : p);
+    play_want = (u8)(c == 2 ? p | 1 : c == 3 ? p & 2 : c == 4 ? p | 2 : c == 5 ? p & 1 : p);
     push(c, a & (ROM_SIZE - 1)); z80ram[base] = 0;
 }
 static void power_on(void) {
@@ -351,14 +360,17 @@ void snd_render(s16 *out, int n) {                              /* interleaved s
             int tri = q->lfo_on ? (q->lfo_pos & 64 ? (q->lfo_pos & 63) * 2 : (63 - (q->lfo_pos & 63)) * 2) : 0;
             if (q->lfo_on) q->lfo_cnt += (u32)(m - 1);
             if (s && !st[1].play) continue;                     /* no effect */
+            static s32 unheard[256]; const int mute = !s && st[0].paused; s32 *ol = mute ? unheard : bl, *or = mute ? unheard : br;
+            /* 1/64 samples per PCM byte; the original driver cannot keep up with the highest rates (measured) */
+            static const u16 fast[6] = { 263, 263, 263, 267, 272, 331 }; u32 pn = 1024u - q->pcm_n, pcm_len = pn < 6 ? fast[pn] : pn * 64;
             for (int c = 0; c < 6; c++) { Ch *h = &q->ch[c]; int i = 0;
                 if (c == 5) for (; i < m && q->pcm_pos; i++) {
                     u8 b = tw_rom[q->pcm_pos & (ROM_SIZE - 1)]; s32 v = 0;
                     if (b == 0xff) q->pcm_pos = 0;
-                    else { v = z80ram[0x1fec] ? (b - 128) << 6 : 0; if (++q->pcm_acc >= 1024u - q->pcm_n) { q->pcm_acc = 0; q->pcm_pos++; } }
-                    if (h->l) bl[i] += v;
-                    if (h->r) br[i] += v; }
-                ch_block(h, tri >> ams_sh[h->ams], bl, br, i, m, eg_div, eg_cnt); }
+                    else { v = z80ram[0x1fec] ? (b - 128) << 6 : 0; if ((q->pcm_acc += 64) >= pcm_len) { q->pcm_acc -= pcm_len; q->pcm_pos++; } }
+                    if (h->l) ol[i] += v;
+                    if (h->r) or[i] += v; }
+                ch_block(h, tri >> ams_sh[h->ams], ol, or, i, m, eg_div, eg_cnt); }
             psg_block(&q->psg, bp, m); }
         eg_cnt += (eg_div + (u32)m) / 3; eg_div = (eg_div + (u32)m) % 3;
         for (int i = 0; i < m; i++) { s32 l = (bl[i] + bp[i]) * 5 >> 3, r = (br[i] + bp[i]) * 5 >> 3;
