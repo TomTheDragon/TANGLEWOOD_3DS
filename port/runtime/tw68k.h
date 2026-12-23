@@ -83,11 +83,10 @@ extern int vdp_box;                     /* show only the middle 320 pixels (scre
 /* 3D: a few objects move out of the screen (see vdp.c). Called around the drawing of every object. */
 void vdp_front_begin(void); void vdp_front_entity(u32 entity);
 void vdp_clear_a(void); void vdp_map_loaded(int plane_b, u32 map);
-extern u32 vdp_common;                  /* the most common colour on screen, 0xBBGGRR */
-/* bottom screen (panel.c): the text, for a 512x512 texture in the format of gfx_tex, and the colour behind it */
+/* bottom screen (panel.c): the text, for a 512x512 texture in the format of gfx_tex */
 #define PANEL_W 320
 #define PANEL_H 240
-void panel_draw(u16 *tex); u32 panel_color(void);
+void panel_draw(u16 *tex);
 extern int vdp_skip;                    /* nonzero: run raster interrupts but do not draw */
 void vdp_reset(void); void snd_reset(void);
 void vdp_run_frame(void (*hint)(void));
@@ -100,6 +99,7 @@ enum { GFX_ALPHA_LO = 6, GFX_ALPHA_HI = 11 };                           /* of 15
 typedef struct { s16 x, y, w, h, u, v, z; } gfx_quad;                   /* textures repeat */
 enum { GFX_SCREEN, GFX_BEHIND, GFX_FRONT };                             /* depth */
 typedef struct { u8 kind, tex, depth; u16 first, n; u32 color; } gfx_op; /* color: 0xBBGGRR for GFX_FILL */
+int gfx_is_back(const gfx_op *o);       /* part of the background, which the bottom screen shows blurred */
 int gfx_shift(int depth, int eye);      /* how far this moves to the right for the left (0) or right (1) eye */
 extern u16 *gfx_tex[GFX_TEXTURES]; extern gfx_quad gfx_quads[]; extern gfx_op gfx_ops[]; extern int gfx_nquads, gfx_nops;
 void plat_gfx_begin(void);              /* called before the textures are changed: wait until the GPU no longer reads them */

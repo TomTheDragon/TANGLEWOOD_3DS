@@ -33,8 +33,3 @@ void panel_draw(u16 *tex) {
         for (int i = 0; i < 7; i++, y += 16) { text(plain, 60, y, 2, g, c, key[i][0]); int w = text(plain, 0, 0, 2, 0, -1, key[i][1]); text(plain, PANEL_W - 60 - w, y, 2, g, c, key[i][1]); }
     }
 }
-u32 panel_color(void) {                         /* fades to vdp_common within about 12 frames; shown at half brightness */
-    static int now[3]; u32 r = 0;
-    for (int k = 0; k < 3; k++) { int d = (int)(vdp_common >> (8 * k) & 255) - now[k]; now[k] += d > 0 ? (d + 3) / 4 : -((3 - d) / 4); r |= (u32)(now[k] / 2) << (8 * k); }
-    return r;
-}

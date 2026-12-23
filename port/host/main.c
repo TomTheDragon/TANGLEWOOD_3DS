@@ -35,11 +35,11 @@ static void check_map(int frame) {
 /* TW_GPU=1: also draw the rectangles meant for the 3DS's GPU, the way it would, and compare with vdp_frame */
 static u16 tex_mem[GFX_TEXTURES][512 * 512]; static u16 gpu[2][VDP_H][VDP_W]; static long cmp_frames, cmp_bad, cmp_px, cmp_first = -1; static int max_quads, max_ops;
 void plat_gfx_begin(void) { for (int i = 0; i < GFX_TEXTURES; i++) gfx_tex[i] = tex_mem[i]; }
-static void gpu_draw(int eye) {
-    static u8 zb[VDP_H][VDP_W]; memset(zb, 0, sizeof zb); 
-    for (gfx_op *o = gfx_ops; o < gfx_ops + gfx_nops; o++) for (gfx_quad *q = gfx_quads + o->first, *e = q + o->n; q < e; q++)
+static void gpu_draw(int eye, int back) {      /* back: only the background */
+    static u8 zb[VDP_H][VDP_W]; memset(zb, 0, sizeof zb);
+    for (gfx_op *o = gfx_ops; o < gfx_ops + gfx_nops; o++) if (!back || gfx_is_back(o)) for (gfx_quad *q = gfx_quads + o->first, *e = q + o->n; q < e; q++)
         for (int j = 0; j < q->h; j++) for (int i = 0; i < q->w; i++) {
-            int x = q->x + i + gfx_shift(o->depth, eye), y = q->y + j; if (x < 0 || y < 0 || x >= VDP_W || y >= VDP_H) continue;
+            int x = q->x + i + (back ? 0 : gfx_shift(o->depth, eye)), y = q->y + j; if (x < 0 || y < 0 || x >= VDP_W || y >= VDP_H) continue;
             u16 *p = &gpu[eye][y][x];
             if (o->kind == GFX_FILL) { *p = (u16)((o->color >> 3 & 31) << 11 | (o->color >> 10 & 63) << 5 | (o->color >> 19 & 31)); continue; }
             int u = (q->u + i) & 511, v = (q->v + j) & 511, m = 0; for (int k = 0; k < 3; k++) m |= (u >> k & 1) << (2 * k) | (v >> k & 1) << (2 * k + 1);
@@ -51,24 +51,31 @@ static void gpu_draw(int eye) {
         }
 }
 static void gpu_check(int frame, const char *dir) {
-    long n = 0; for (int e = 0; e <= (vdp_depth > 0); e++) { gpu_draw(e); for (int y = 0; y < VDP_H; y++) for (int x = 0; x < VDP_W; x++) n += gpu[e][y][x] != vdp_frame[e][y][x]; }
+    long n = 0; for (int e = 0; e <= (vdp_depth > 0); e++) { gpu_draw(e, 0); for (int y = 0; y < VDP_H; y++) for (int x = 0; x < VDP_W; x++) n += gpu[e][y][x] != vdp_frame[e][y][x]; }
     cmp_frames++; if (gfx_nquads > max_quads) max_quads = gfx_nquads; if (gfx_nops > max_ops) max_ops = gfx_nops;
     if (n) { cmp_px += n; cmp_bad++; if (cmp_first < 0) { cmp_first = frame; char b[512]; snprintf(b, sizeof b, "%s/gpu.ppm", dir); FILE *f = fopen(b, "wb");
         if (f) { fprintf(f, "P6 %d %d 255\n", VDP_W * 2, VDP_H); for (int y = 0; y < VDP_H; y++) for (int x = 0; x < VDP_W * 2; x++) { u16 p = x < VDP_W ? vdp_frame[0][y][x] : gpu[0][y][x - VDP_W]; fputc((p >> 11) * 8, f); fputc((p >> 5 & 63) * 4, f); fputc((p & 31) * 8, f); } fclose(f); } } }
 }
-/* TW_COMMON=1: print the real most common colour of the picture next to vdp_common; every "every" frames. TW_PANEL=file: write the bottom screen */
-static void common_check(int frame) {
-    static u32 h[65536]; memset(h, 0, sizeof h); int x0 = vdp_box ? 40 : 0, b = 0;
-    for (int y = 0; y < VDP_H; y++) for (int x = x0; x < VDP_W - x0; x++) h[vdp_frame[0][y][x]]++;
-    for (int i = 0; i < 65536; i++) if (h[i] > h[b]) b = i;
-    u32 c = vdp_common; int m = (int)((c >> 3 & 31) << 11 | (c >> 10 & 63) << 5 | (c >> 19 & 31)); long n = (VDP_W - 2 * x0) * VDP_H;
-    printf("%6d  real %04x %2ld%%  chosen %04x %2ld%%\n", frame, b, h[b] * 100 / n, m, h[m] * 100 / n);
-}
+/* TW_PANEL=file: write the bottom screen, with a blur like the one ctr/main.c makes with the GPU */
 static void panel_shot(const char *name) {
-    static u16 t[512 * 512]; panel_draw(t); u32 c = 0; for (int i = 0; i < 200; i++) c = panel_color();
+    static u16 t[512 * 512]; static float a[3][VDP_H][VDP_W], b[VDP_W + VDP_H]; panel_draw(t);
+    static u16 keep[VDP_H][VDP_W]; memcpy(keep, gpu[0], sizeof keep); gpu_draw(0, 1);
+    int x0 = vdp_box ? 40 : 0, x1 = VDP_W - 1 - x0;
+    for (int k = 0; k < 3; k++) {
+        for (int y = 0; y < VDP_H; y++) for (int x = 0; x < VDP_W; x++) { u16 p = gpu[0][y][x < x0 ? x0 : x > x1 ? x1 : x]; a[k][y][x] = (float)(k == 0 ? (p >> 11) * 255 / 31 : k == 1 ? (p >> 5 & 63) * 255 / 63 : (p & 31) * 255 / 31); }
+        for (int n = 0; n < 6; n++) {           /* three box blurs each way: nearly a Gaussian, about 20 pixels wide */
+            int len = n & 1 ? VDP_H : VDP_W, lines = n & 1 ? VDP_W : VDP_H;
+            for (int l = 0; l < lines; l++) {
+#define P(i) (n & 1 ? &a[k][i][l] : &a[k][l][i])
+                for (int i = 0; i < len; i++) { b[i] = 0; for (int d = -20; d <= 20; d++) { int j = i + d < 0 ? 0 : i + d >= len ? len - 1 : i + d; b[i] += *P(j); } }
+                for (int i = 0; i < len; i++) *P(i) = b[i] / 41;
+            }
+        }
+    }
+    memcpy(gpu[0], keep, sizeof keep);
     FILE *f = fopen(name, "wb"); if (!f) return; fprintf(f, "P6 %d %d 255\n", PANEL_W, PANEL_H);
     for (int y = 0; y < PANEL_H; y++) for (int x = 0; x < PANEL_W; x++) { int m = 0; for (int k = 0; k < 3; k++) m |= (x >> k & 1) << (2 * k) | (y >> k & 1) << (2 * k + 1);
-        u16 p = t[((y >> 3) * 64 + (x >> 3)) * 64 + m]; for (int k = 0; k < 3; k++) fputc(p & 15 ? (p >> (12 - 4 * k) & 15) * 255 / 14 : (int)(c >> (8 * k) & 255), f); }
+        u16 p = t[((y >> 3) * 64 + (x >> 3)) * 64 + m]; for (int k = 0; k < 3; k++) fputc(p & 15 ? (p >> (12 - 4 * k) & 15) * 255 / 14 : (int)(a[k][y][x + (VDP_W - PANEL_W) / 2] / 2), f); }
     fclose(f);
 }
 static int frame, maxf, every = 60; static const char *dir, *script; static u8 pad;
@@ -113,7 +120,6 @@ void plat_frame(void) {
     save_test();
     wav(0); if (getenv("TW_CHECK")) check_map(frame);
     if (getenv("TW_GPU")) gpu_check(frame, dir);
-    if (getenv("TW_COMMON") && frame % every == 0) common_check(frame);
     if (getenv("TW_SUM")) { for (int e = 0; e <= (vdp_depth > 0); e++) for (const u16 *p = vdp_frame[e][0], *q = p + VDP_W * VDP_H; p < q; p++) sum = (sum ^ *p) * 1099511628211ull; }
     else if (frame % every == 0) shot();
     static int again; if (!again && getenv("TW_RESET") && frame == atoi(getenv("TW_RESET"))) {     /* TW_RESET=frame: reset, and count frames, sound and checksum from there */

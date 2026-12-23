@@ -196,6 +196,7 @@ int gfx_shift(int depth, int eye) {
     int d = vdp_box ? 0 : vdp_depth, s = depth == GFX_BEHIND ? -d : depth == GFX_FRONT ? (d + 1) / 2 : 0;
     return eye ? -s : s;
 }
+int gfx_is_back(const gfx_op *o) { return (o->kind == GFX_FILL && o->depth == GFX_SCREEN) || (o->kind == GFX_LAYER && o->depth == GFX_BEHIND); }
 static u8 cell_text[64 * 64], text_any;      /* text on plane A (results, credits) */
 static int letter(int v) { return v & 0x8000 && art_kind((u32)v) == 1; }
 /* find out which tiles of the planes are out of date */
@@ -321,41 +322,12 @@ static void band(int y0, int y1) {
     if (hi_any[0] && text_any) { q = gfx_nquads; plane_hi_quads(0, lo[0], ln[0], 1); op(GFX_LAYER_HI, GFX_PLANE_A, q, GFX_FRONT, 0); }
     if (hi) for (int i = s0; i < s1 && gfx_nops < GFX_MAXOPS; i++) { gfx_ops[gfx_nops] = gfx_ops[i]; gfx_ops[gfx_nops++].kind = GFX_SPR_HI; }
 }
-/* ---- the most common colour ---- of the planes, for the bottom screen. Looks at 250 points per picture, and decides after three. */
-u32 vdp_common;
-static u16 hist[0x1000], hist_used[750], common_c; static int hist_n, hist_row, hist_turn;
-static void common_reset(void) { while (hist_n) hist[hist_used[--hist_n]] = 0; hist_row = 0; }
-static void common_sample(void) {
-    int x0 = vdp_box ? NARROW_X : 0;
-    for (int row = hist_row; row < VDP_H / 8; row += 3) {
-        int y = row * 8 + ((row * 5 + hist_turn) & 7), jit = row * 3 + hist_turn; u16 c[25] = { 0 };       /* not always the same pixel of a tile */
-#define AT(i) ((i) * 16 + ((jit + (i) * 5) & 15))
-        for (const gfx_op *o = gfx_ops, *e = o + gfx_nops; o < e; o++) {
-            if (o->kind != GFX_FILL && o->kind != GFX_LAYER) continue;
-            u16 f = (u16)((o->color >> 4 & 14) << 12 | (o->color >> 12 & 14) << 8 | (o->color >> 20 & 14) << 4);
-            for (const gfx_quad *q = gfx_quads + o->first, *z = q + o->n; q < z; q++) if (y >= q->y && y < q->y + q->h)
-                for (int i = 0; i < 25; i++) {
-                    int x = AT(i) - q->x, u, v; if (x < 0 || x >= q->w) continue;
-                    if (o->kind == GFX_FILL) { c[i] = f; continue; }
-                    u = (q->u + x) & 511; v = (q->v + y - q->y) & 511;
-                    u16 t = gfx_tex[o->tex][((v >> 3) * 64 + (u >> 3)) * 64 + (u & 1) + (u & 2) * 2 + (u & 4) * 4 + (v & 1) * 2 + (v & 2) * 4 + (v & 4) * 8];
-                    if ((t & 15) > GFX_ALPHA_LO) c[i] = t;
-                }
-        }
-        for (int i = 0; i < 25; i++) if (AT(i) >= x0 && AT(i) < VDP_W - x0) { u16 h = c[i] >> 4; if (!hist[h]++) hist_used[hist_n++] = h; }
-    }
-    if (++hist_row < 3) return;
-    int b = common_c; for (int i = 0; i < hist_n; i++) if (hist[hist_used[i]] > hist[b]) b = hist_used[i];
-    if (hist[b] * 4 > hist[common_c] * 5) common_c = (u16)b;             /* no flicker between two that are equally common */
-    vdp_common = (u32)(common_c >> 9) * 255 / 7 | (u32)(common_c >> 5 & 7) * 255 / 7 << 8 | (u32)(common_c >> 1 & 7) * 255 / 7 << 16;
-    common_reset(); hist_turn += 3;
-}
 #ifndef __3DS__
 #include "vdp_soft.c"
 #endif
 void vdp_reset(void) {
     memset(vram, 0, sizeof vram); memset(reg, 0, sizeof reg); memset(cram, 0, sizeof cram); memset(vsram, 0, sizeof vsram);
-    vdp_front_begin(); front_latch(); common_reset(); addr = 0; code = pending = fill = 0; ext_map[0] = ext_map[1] = 0; vdp_wide = 0; vdp_box = 1; status_t = 0;
+    vdp_front_begin(); front_latch(); addr = 0; code = pending = fill = 0; ext_map[0] = ext_map[1] = 0; vdp_wide = 0; vdp_box = 1; status_t = 0;
     memset(pat_dirty, 1, sizeof pat_dirty); pat_any = map_dirty[0] = map_dirty[1] = cram_dirty = 1;
 }
 void vdp_run_frame(void (*hint)(void)) {
@@ -376,6 +348,5 @@ void vdp_run_frame(void (*hint)(void)) {
     }
     if (vdp_skip) return;
     if (y0 < VDP_H) band(y0, VDP_H);
-    if (vdp_box) { int q = gfx_nquads; quad(0, 0, NARROW_X, VDP_H, 0, 0, 0); quad(VDP_W - NARROW_X, 0, NARROW_X, VDP_H, 0, 0, 0); op(GFX_FILL, 0, q, 0, 0); }     /* 4:3 */
-    common_sample();
+    if (vdp_box) { int q = gfx_nquads; quad(0, 0, NARROW_X, VDP_H, 0, 0, 0); quad(VDP_W - NARROW_X, 0, NARROW_X, VDP_H, 0, 0, 0); op(GFX_FILL, 0, q, GFX_FRONT, 0); }     /* 4:3 */
 }
