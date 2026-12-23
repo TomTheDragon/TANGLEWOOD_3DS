@@ -3,12 +3,18 @@
 An unofficial, native Nintendo 3DS port of [TANGLEWOOD](https://github.com/BigEvilCorporation/TANGLEWOOD), the Mega Drive
 puzzle-platformer by Matt Phillips / Big Evil Corporation. It is not made or endorsed by Big Evil Corporation.
 
-This repository holds only the code of the port. The original source and artwork are **not included**: the folder `TANGLEWOOD`
+Apart from the screenshots, this repository holds only the code of the port. The original source and artwork are **not included**: the folder `TANGLEWOOD`
 is a git submodule, a link to Big Evil Corporation's own repository, and is downloaded from there.
 
 > **Please support the original.** Big Evil Corporation asks people not to distribute unmodified binaries of the game. It is on sale at
 > [tanglewoodgame.com](http://www.tanglewoodgame.com), [Steam](https://store.steampowered.com/app/837190/TANGLEWOOD/),
 > [GOG](https://www.gog.com/game/tanglewoodr) and [itch.io](https://bigevilcorporation.itch.io/tanglewood).
+
+## Screenshots
+<p align="center"><img src="screenshots/title.png" width="400" alt="Title screen on the upper screen, controls on the lower screen"></p>
+<p align="center"><img src="screenshots/world1.png" width="400" alt="World 1: the fox runs out of a hollow tree"></p>
+
+The pictures show the game's original artwork, (c) Big Evil Corporation.
 
 ## Features
 - Native code, no emulator: the original assembly is translated to C at build time
